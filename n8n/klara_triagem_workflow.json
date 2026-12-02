@@ -1,0 +1,400 @@
+{
+  "name": "Klara - Triagem de mensagens e agenda",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "klara-triagem",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        340
+      ],
+      "webhookId": "3f6c1c5e-8d7a-4b1e-9a55-2d4f7b9a1c01"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "mensagem",
+              "type": "string",
+              "value": "={{ $json.body.mensagem }}"
+            },
+            {
+              "id": "a2",
+              "name": "autor",
+              "type": "string",
+              "value": "={{ $json.body.autor || 'desconhecido' }}"
+            },
+            {
+              "id": "a3",
+              "name": "pode_agendar",
+              "type": "boolean",
+              "value": "={{ $json.body.pode_agendar === true }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Normalizar dados",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/analisar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mensagem: $json.mensagem, autor: $json.autor, pode_agendar: $json.pode_agendar }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "n3",
+      "name": "Chamar API Klara",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "cond-denuncia-0",
+                    "leftValue": "={{ $json.categoria }}",
+                    "rightValue": "denuncia",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "denuncia"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "cond-spam-0",
+                    "leftValue": "={{ $json.categoria }}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "spam"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "cond-agenda-0",
+                    "leftValue": "={{ $json.categoria }}",
+                    "rightValue": "agenda",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "cond-agenda-1",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "criar_evento",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "agenda"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "responder"
+        }
+      },
+      "id": "n4",
+      "name": "Rotear por categoria",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DISCORD_MOD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: '🚨 **Denúncia** (gravidade: ' + $json.gravidade + ')\\nAutor: ' + $('Normalizar dados').item.json.autor + '\\nMensagem: ' + $('Normalizar dados').item.json.mensagem + '\\nResumo: ' + $json.resumo }) }}",
+        "options": {}
+      },
+      "id": "n5",
+      "name": "Alertar moderação (Discord)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        120
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "registro",
+              "type": "string",
+              "value": "={{ 'Spam de ' + $('Normalizar dados').item.json.autor + ' marcado para exclusão' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n6",
+      "name": "Registrar spam",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        920,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendar": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "id"
+        },
+        "start": "={{ $json.evento.inicio }}",
+        "end": "={{ $json.evento.fim }}",
+        "additionalFields": {
+          "summary": "={{ $json.evento.titulo }}",
+          "description": "={{ ($json.evento.descricao || '') + '\\n\\nCriado pela Klara.' }}"
+        }
+      },
+      "id": "n7",
+      "name": "Criar evento (Google Calendar)",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        920,
+        440
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Chamar API Klara').item.json }}",
+        "options": {}
+      },
+      "id": "n8",
+      "name": "Responder ao bot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ Object.assign({}, $('Chamar API Klara').item.json, { link_evento: $json.htmlLink || '' }) }}",
+        "options": {}
+      },
+      "id": "n9",
+      "name": "Responder agenda (ok)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ Object.assign({}, $('Chamar API Klara').item.json, { acao: 'responder', evento: null, resposta_klara: 'Tentei anotar no calendário, mas algo deu errado. Pode tentar de novo mais tarde?' }) }}",
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Responder agenda (erro)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        580
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalizar dados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar dados": {
+      "main": [
+        [
+          {
+            "node": "Chamar API Klara",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chamar API Klara": {
+      "main": [
+        [
+          {
+            "node": "Rotear por categoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rotear por categoria": {
+      "main": [
+        [
+          {
+            "node": "Alertar moderação (Discord)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar spam",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Criar evento (Google Calendar)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder ao bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar moderação (Discord)": {
+      "main": [
+        [
+          {
+            "node": "Responder ao bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar spam": {
+      "main": [
+        [
+          {
+            "node": "Responder ao bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar evento (Google Calendar)": {
+      "main": [
+        [
+          {
+            "node": "Responder agenda (ok)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder agenda (erro)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
